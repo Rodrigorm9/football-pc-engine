@@ -1,0 +1,53 @@
+name: Football PC Engine - experimental APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Free disk space on ephemeral runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve pinned upstream source
+        run: |
+          git clone --depth 1 --branch v1.4.2 https://github.com/utkarshdalal/GameNative.git upstream
+          cd upstream
+          test "$(git rev-parse HEAD)" = "5e5103b20d92ba77490221592fa3bbcdd0bc09a7"
+          git apply --check ../football-pc-engine.patch
+          git apply ../football-pc-engine.patch
+          git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Install SDK dependencies
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+      - name: Compile modern ARM64 test APK
+        working-directory: upstream
+        run: ./gradlew --no-daemon -Pkotlin.daemon.jvmargs=-Xmx4g :app:assembleModernDebug
+      - name: Verify APK and record checksum
+        working-directory: upstream
+        run: |
+          mkdir -p ../artifact
+          cp app/build/outputs/apk/modern/debug/*.apk ../artifact/Football_PC_Engine_V0.1_arm64_debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose ../artifact/Football_PC_Engine_V0.1_arm64_debug.apk
+          cd ../artifact
+          sha256sum *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Football-PC-Engine-V0.1-debug
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 3

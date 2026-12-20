@@ -1,0 +1,94 @@
+diff --git a/FOOTBALL_PC_ENGINE.md b/FOOTBALL_PC_ENGINE.md
+new file mode 100644
+index 0000000..def0d23
+--- /dev/null
++++ b/FOOTBALL_PC_ENGINE.md
+@@ -0,0 +1,12 @@
++# Football PC Engine V0.1 — experimental local profile
++
++Base: GameNative v1.4.2, commit 5e5103b20d92ba77490221592fa3bbcdd0bc09a7. Keep upstream licensing and notices.
++
++This patch only applies defaults on creation of a custom-game container whose imported root folder includes pes2010.exe. It does not bundle, modify, select, or download any proprietary game file. Use a legitimate installed PC copy.
++
++Baseline: 720p/60 fps cap, DXVK async disabled, FIFO presentation, 2 GiB virtual VRAM, TU_DEBUG=sysmem, FEX compatibility preset, microphone off, 90 ms PulseAudio or GN audio in Bionic.
++
++These are hypotheses for testing, not verified fixes. Maintain an unchanged upstream baseline for A/B tests. First measure gameplay for 10 minutes; compare sound, frame pacing, crashes and visual artifacts; only then increase to 1080p. Do not overwrite existing containers.
++
++Build target: modern ARM64 debug on JDK 17 / Android SDK 36 / NDK 27.3.13750724 / CMake 3.22.1.
++Package ID is intentionally unchanged for first isolated compatibility test because runtime native libraries use hardcoded app paths. Do not install over a production GameNative copy. Build is not yet validated.
+diff --git a/app/src/main/java/app/gamenative/utils/ContainerUtils.kt b/app/src/main/java/app/gamenative/utils/ContainerUtils.kt
+index a6d9f10..f4cdf26 100644
+--- a/app/src/main/java/app/gamenative/utils/ContainerUtils.kt
++++ b/app/src/main/java/app/gamenative/utils/ContainerUtils.kt
+@@ -1377,6 +1377,13 @@ object ContainerUtils {
+             )
+         }
+ 
++        // Football PC Engine: only new custom-game containers, never overwrite user configs.
++        if (gameSource == GameSource.CUSTOM_GAME && customConfig == null &&
++            FootballPcProfile.matches(CustomGameScanner.getFolderPathFromAppId(appId))) {
++            containerData = FootballPcProfile.baseline(containerData)
++            Timber.i("Football PC Engine: PES 2010 baseline profile selected")
++        }
++
+         // Apply best config map to containerData if available (full validated config on first run when components exist)
+         containerData = if (bestConfigMap != null && bestConfigMap.isNotEmpty()) {
+             applyBestConfigMapToContainerData(containerData, bestConfigMap)
+diff --git a/app/src/main/java/app/gamenative/utils/FootballPcProfile.kt b/app/src/main/java/app/gamenative/utils/FootballPcProfile.kt
+new file mode 100644
+index 0000000..c343c20
+--- /dev/null
++++ b/app/src/main/java/app/gamenative/utils/FootballPcProfile.kt
+@@ -0,0 +1,52 @@
++package app.gamenative.utils
++
++import com.winlator.container.Container
++import com.winlator.container.ContainerData
++import com.winlator.core.KeyValueSet
++import com.winlator.core.envvars.EnvVars
++import com.winlator.fexcore.FEXCorePreset
++import java.io.File
++
++/**
++ * Experimental, new-container defaults for a user-imported PES 2010 PC installation.
++ * Does not modify or bundle game files, select an executable, or alter existing containers.
++ */
++internal object FootballPcProfile {
++    fun matches(folderPath: String?): Boolean {
++        if (folderPath.isNullOrBlank()) return false
++        return File(folderPath).listFiles()?.any {
++            it.isFile && it.name.equals("pes2010.exe", ignoreCase = true)
++        } == true
++    }
++
++    fun baseline(data: ContainerData): ContainerData {
++        val env = EnvVars(data.envVars)
++        env.put("PULSE_LATENCY_MSEC", "90")
++        env.put("TU_DEBUG", "sysmem")
++        env.remove("DXVK_CONFIG")
++        val dx = KeyValueSet(data.dxwrapperConfig.ifBlank { Container.DEFAULT_DXWRAPPERCONFIG })
++        dx.put("framerate", "60")
++        dx.put("maxDeviceMemory", "2048")
++        dx.put("async", "0")
++        dx.put("asyncCache", "0")
++        val gfx = KeyValueSet(data.graphicsDriverConfig.ifBlank { Container.DEFAULT_GRAPHICSDRIVERCONFIG })
++        gfx.put("presentMode", "fifo")
++        return data.copy(
++            screenSize = "1280x720",
++            dxwrapper = "dxvk",
++            dxwrapperConfig = dx.toString(),
++            graphicsDriverConfig = gfx.toString(),
++            rendererPresentMode = "fifo",
++            envVars = env.toString(),
++            videoMemorySize = "2048",
++            showFPS = true,
++            audioDriver = if (data.containerVariant.equals(Container.BIONIC, ignoreCase = true))
++                Container.AUDIO_DRIVER_GNAUDIO else Container.DEFAULT_AUDIO_DRIVER,
++            pulseaudioLowLatency = false,
++            gnaudioLowLatency = false,
++            fexcorePreset = FEXCorePreset.COMPATIBILITY,
++            micEnabled = false,
++            lsfgEnabled = false,
++        )
++    }
++}
