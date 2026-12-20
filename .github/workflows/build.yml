@@ -34,6 +34,11 @@ jobs:
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+      - name: Prepare local Android build properties
+        working-directory: upstream
+        run: |
+          printf 'sdk.dir=%s\nPOSTHOG_API_KEY=dummy\nPOSTHOG_HOST=https://us.i.posthog.com\n' "$ANDROID_HOME" > local.properties
+          test -s local.properties
       - name: Compile modern ARM64 test APK
         working-directory: upstream
         run: ./gradlew --no-daemon -Pkotlin.daemon.jvmargs=-Xmx4g :app:assembleModernDebug
